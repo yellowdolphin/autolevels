@@ -1,4 +1,8 @@
 # Changelog
+### v1.5.2
+Release date: 2026-11-29
+- pin python-lcms2 version
+
 ### v1.5.1
 Release date: 2026-11-19
 - smoothen curves with Gaussian convolution
