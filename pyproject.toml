@@ -14,7 +14,7 @@ dependencies = [
     "numpy",
     "pillow",
     "pyexiftool",
-    "python-lcms2",
+    "python-lcms2<0.2",
     "imageio",
     "tifffile",
     "opencv-python-headless",
