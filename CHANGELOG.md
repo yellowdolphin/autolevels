@@ -1,4 +1,8 @@
 # Changelog
+### v1.5.3
+Release date: 2026-12-02
+- Fix: 'PosixPath' object has no attribute 'translate'
+
 ### v1.5.2
 Release date: 2026-11-29
 - pin python-lcms2 version

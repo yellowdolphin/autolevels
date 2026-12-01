@@ -161,6 +161,7 @@ def get_icc_profile(path, add_tags=False):
         return profile
     else:
         # Try if this is a builtin profile name
+        path = str(path)
         resource_path = resources.files('autolevels.data') / (
             path.translate(str.maketrans({
                 ' ': '_',
