@@ -263,8 +263,6 @@ def evaluate_fstring(s: str, x):
     Raises:
         ValueError: If the input is not a valid f-string or no valid variable found
     """
-    import re
-
     # Sanitize f-string for common argparse issues
     assert len(s) > 1, 'The f-string is improperly formatted or missing quotes'
     s = s[1:] if (s[0] == 'f') else s  # remove leading "f"
@@ -543,6 +541,8 @@ def get_blackpoint_whitepoint(array, maxvalue, mode, pixel_black, pixel_white):
         img = Image.fromarray((array * (255 / maxvalue)).clip(0, 255).astype('uint8'))
     elif array.dtype == np.dtype('uint8'):
         img = Image.fromarray(array)
+    else:
+        return f'Error: unexpected image dtype "{array.dtype}"'
 
     if (mode == 'perceptive') and (img.mode == 'L'):
         mode = 'hist'  # equivalent for gray scale images
@@ -568,7 +568,7 @@ def get_blackpoint_whitepoint(array, maxvalue, mode, pixel_black, pixel_white):
             weight = np.where(channel >= L, 1, channel / L)
 
             # this is the bottleneck (uint8: even slower)
-            hist, _ = np.histogram(channel, bins=256, range=(0, 256), weights=weight)
+            hist = np.bincount(np.asarray(channel).ravel(), weights=weight.ravel(), minlength=256)
 
             # the rest takes no time
             blackpoint.append(get_channel_cutoff(hist, thresh=pix_black, upper=False, norm=n_pixel))
@@ -939,6 +939,8 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
                 out_fn = (outdir or fn.parent) / f'{stem}{suf}'
 
         # Get metadata from file header
+        jpeg_quantization = None
+        jpeg_subsampling = None
         try:
             # This works with file names, BytesIO, and streamlit.UploadedFile objects
             with Image.open(fn if (images is None) else BytesIO(images[i])) as img:
@@ -1182,7 +1184,7 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
                 try:
                     if not arg.simulate:
                         # icc_path is ignored if xmp_file exists, otherwise considered for xmp generation
-                        icc_path = arg.input_icc_profile.path if arg.input_icc_profile else None
+                        #icc_path = arg.input_icc_profile.path if arg.input_icc_profile else None
                         append_rgbcurve_history_item(xmp_file, free_curve, fn, exif,
                                                     icc_profile=input_icc_profile,
                                                     export_version=export_version)
@@ -1245,7 +1247,7 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
             white = 255 * np.power(target_white / 255, 1 / gamma)
 
             shift = (blackpoint - black) * white / (white - black) if (white > black).all() else np.zeros_like(whitepoint)
-            stretch_factor = white / np.clip(whitepoint - shift, 0, None)  # inf handled gracefully
+            stretch_factor = np.array(1) if (whitepoint <= shift).any() else white / (whitepoint - shift)
 
             array = array.astype(np.float32)
             shift = shift.astype(np.float32)
