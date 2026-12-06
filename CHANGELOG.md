@@ -1,4 +1,9 @@
 # Changelog
+### v1.6.0
+Release date:
+- Migrate to python-lcms2 0.4
+- Refactor color management
+
 ### v1.5.3
 Release date: 2026-12-02
 - Fix: 'PosixPath' object has no attribute 'translate'

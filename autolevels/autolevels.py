@@ -449,6 +449,8 @@ def transfer_metadata(fn, out_fn, out_format, kwargs, exiftool_path,
         return
 
     # Embed ICC profile when known
+    icc_args = []
+    temp_icc_path = None
     if output_icc_profile and output_icc_profile.path is not None:
         icc_path = output_icc_profile.path
         if icc_path.suffix.lower() in {'.icc', '.icm'}:
@@ -460,16 +462,16 @@ def transfer_metadata(fn, out_fn, out_format, kwargs, exiftool_path,
         else:
             icc_args = ['-tagsfromfile', f'{icc_path}', '-icc_profile<icc_profile']
             #print(f"embedding profile from {icc_path}")
-    elif (output_icc_profile and input_icc_profile
-          and output_icc_profile.name == input_icc_profile.name):
-        # copy ICC profile from input image
-        icc_args = ['-icc_profile<icc_profile']
-        #print("copying profile from input file")
+    elif output_icc_profile:
+        # Could be embedded, or user-requested built-in profile
+        import tempfile
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.icc') as tmp_f:
+            temp_icc_path = Path(tmp_f.name)
+        output_icc_profile.save(temp_icc_path)  # takes about 0.3 ms
+        icc_args = [f'-icc_profile<={temp_icc_path}']
+        #print(f"wrote output profile {output_icc_profile.description} to temporary file")
     elif input_icc_profile:
-        print(f"Warning: no source file for sRGB v2 ICC profile (input image: {input_icc_profile.name})")
-        icc_args = []  # should only happen if user-requested built-in profile with missing ICC file
-    else:
-        icc_args = []  # don't embed sRGB v2 by default when input image has no ICC profile, neither
+        raise ValueError('input_icc_profile set but no output_icc_profile')
 
     if out_format == 'TIFF' and kwargs.get('compression', '') == 'jpeg':
         # Injecting metadata to TIFF with JPEG compression is unsafe
@@ -494,6 +496,9 @@ def transfer_metadata(fn, out_fn, out_format, kwargs, exiftool_path,
 
         except Exception as e:
             print(f"exiftool error: {e}")
+
+    if temp_icc_path:
+        temp_icc_path.unlink(missing_ok=True)
 
 
 def get_channel_cutoff(hist, thresh, upper=False, norm=None):
@@ -817,20 +822,18 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
             print('Warning: ignoring option --export darktable, no model specified')
     if arg.input_icc_profile:
         # Set global profile for all input images
-        profile = get_icc_profile(arg.input_icc_profile, add_tags=True)
-        if profile and hasattr(profile, 'name'):
+        profile = get_icc_profile(arg.input_icc_profile)
+        if profile and hasattr(profile, 'description'):
             arg.input_icc_profile = profile
         else:
             return f'Error: "{arg.input_icc_profile}" not found and not a built-in profile'
-        #print(f"DEBUG: global source ICC profile: {arg.input_icc_profile.name}")
     if arg.output_icc_profile:
         # Set global profile for all output images
-        profile = get_icc_profile(arg.output_icc_profile, add_tags=True)
-        if profile and hasattr(profile, 'name'):
+        profile = get_icc_profile(arg.output_icc_profile)
+        if profile and hasattr(profile, 'description'):
             arg.output_icc_profile = profile
         else:
             return f'Error: "{arg.output_icc_profile}" not found and not a built-in profile'
-        #print(f"DEBUG: global target ICC profile: {arg.output_icc_profile.name}")
     model_space = arg.model_space.lower()
     if model_space not in {'none', 'srgb', 'gamma'}:
         return f'Error: invalid model space {arg.model_space}'
@@ -1013,10 +1016,10 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
         #print(f"{'Wall floatify':<30} {(t1b - t1a) * 1000:8.0f} ms")
 
         # Get ICC profile from input file if no global ICC file was specified, fallback: sRGB
-        input_icc_profile = arg.input_icc_profile or get_icc_profile(fn, add_tags=True) or get_icc_profile('sRGB', add_tags=True)
+        input_icc_profile = arg.input_icc_profile or get_icc_profile(fn) or get_icc_profile('sRGB')
         output_icc_profile = arg.output_icc_profile or input_icc_profile
-        #print(f"DEBUG: Input  ICC profile: {input_icc_profile.name}")
-        #print(f"DEBUG: Output ICC profile: {output_icc_profile.name}")
+        #print(f"DEBUG: Input  ICC profile: {input_icc_profile.description}")
+        #print(f"DEBUG: Output ICC profile: {output_icc_profile.description}")
 
         # Check conditions for 48-bit output
         out_48bit = all((array.dtype == np.dtype('uint16'),
@@ -1132,7 +1135,7 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
                 rendering_intent = (
                     'relative_colorimetric' if 'relative_colorimetric' in invertible_intents else
                     invertible_intents.pop())
-                print(f"Converting model input {input_icc_profile.name} -> {srgb_profile.name} ({rendering_intent})")
+                print(f"Converting model input {input_icc_profile.description} -> {srgb_profile.description} ({rendering_intent})")
                 model_input = profile_to_profile(model_input, input_icc_profile, srgb_profile, rendering_intent)
                 #Image.fromarray((model_input.clip(0, 1) * 255).astype(np.uint8)).save(f'{arg.outdir}/debug.png')
                 #print(f"DEBUG: wrote model input to {arg.outdir}/debug.png")
@@ -1283,13 +1286,13 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
 
         # Convert to output color space
         # With options uint8, uint16, array is returned quantized!
-        if profiles_differ(input_icc_profile, output_icc_profile):
-            print(f"Converting image from {input_icc_profile.name} to {output_icc_profile.name}")
+        if profiles_differ(input_icc_profile, output_icc_profile, arg.rendering_intent):
+            print(f"Converting image from {input_icc_profile.description} to {output_icc_profile.description}")
             array = profile_to_profile(array, input_icc_profile, output_icc_profile, arg.rendering_intent,
                                        uint8=(viewport and not preview_16bit),
                                        uint16=(viewport and preview_16bit))
         #else:
-        #    print(f"DEBUG equivalent: {input_icc_profile.name} == {output_icc_profile.name}")
+        #    print(f"DEBUG equivalent: {input_icc_profile.description} == {output_icc_profile.description}")
 
         #t5 = perf_counter()
         #print(f"{'Wall adjust + convert:':<30} {(t5 - t4 if 't4' in locals() else t1) * 1000:8.0f} ms")

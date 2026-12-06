@@ -4,13 +4,14 @@ from autolevels.autolevels import next_free_path
 from autolevels.export.darktable import (
     fit_rgb_curves, compute_monotone_hermite_slopes, hermite_eval,
     create_basic_xmp, check_missing, append_rgbcurve_history_item, local_name, check_darktable_version)
-from autolevels.icc.icc import get_icc_profile
+from autolevels.icc.icc import get_icc_profile, description_to_filename, profiles_differ, Profile, is_invertible
 from autolevels import process_channel
 from PIL import Image
 import numpy as np
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+import lcms2
 
 
 RANDOM_VERSION = "3.14.15"
@@ -125,9 +126,9 @@ def test_create_basic_xmp_writes_file(tmp_path):
         # Test append_rgbcurve_history_item() using created basic XMP file
         support, curves = get_support_curves()
         icc_profile = get_icc_profile('sRGB')
-        print(icc_profile.name)
-        append_rgbcurve_history_item(xmp_file, curves, input_path=input_path, exif=exif, icc_profile=icc_profile, new_xmp_file=None, 
-                                     export_version='5.4')
+        print(icc_profile.description)
+        append_rgbcurve_history_item(xmp_file, curves, input_path=input_path, exif=exif, icc_profile=icc_profile,
+                                     new_xmp_file=None, export_version='5.4')
 
     # Verify content of final XMP
     tree = ET.parse(xmp_file)
@@ -170,7 +171,6 @@ def test_create_basic_xmp_writes_file(tmp_path):
     xmp_file.unlink()  # Clean up after test
 
 
-
 def test_check_darktable_version():
     with pytest.raises(ValueError):
         check_darktable_version('invalid')
@@ -208,7 +208,7 @@ def test_append_rgbcurve_history_item():
                 entry_data[local_key] = value
 
             history_data.append(entry_data)
-            
+
     assert description.get('{http://darktable.sf.net/}history_basic_hash') == "02d4cdbda625305c5e181669466f51d2"
     for li in history_data:
         if li['operation'] == 'colorin':
@@ -248,3 +248,60 @@ def test_process_channel():
     bp, wp = process_channel(pix_black, pix_white, channel, L, norm=None)
     assert bp == 5
     assert wp == 128
+
+
+def test_description_to_filename():
+    assert description_to_filename('Adobe RGB (1998)') == 'Adobe_RGB_1998.icc'
+    assert description_to_filename('PAL/SECAM RGB') == 'PAL-SECAM_RGB.icc'
+
+
+def test_profiles_differ():
+    srgb = get_icc_profile('autolevels/data/sRGB.icc')
+    srgb_preference = get_icc_profile('autolevels/data/sRGB_v4_ICC_preference.icc')
+    lcms2_srgb = lcms2.Profile('sRGB')
+    assert profiles_differ(srgb_preference, lcms2_srgb)
+    assert not profiles_differ(srgb, lcms2_srgb)
+    
+    # lcms2 builtin Rec.709 and Rec.2020 differ from the official ICC released files that AL uses.
+    # Hence, they should be treated as non-equivalent.
+    lcms2_rec709 = lcms2.Profile('Rec.709')
+    al_rec709 = get_icc_profile('autolevels/data/Rec709_RGB.icc')
+    if profiles_differ(lcms2_rec709, al_rec709):
+        assert description_to_filename('Rec.709') != 'Rec709_RGB.icc'
+    else:
+        print("Update test_profiles_differ: normalize Rec709 file names")
+        assert description_to_filename('Rec.709') == 'Rec709_RGB.icc'
+
+
+def test_Profile_class():
+    profile_path = 'autolevels/data/sRGB.icc'
+    p1 = get_icc_profile('sRGB')
+    p2 = Profile(profile_path)
+    p3 = get_icc_profile('images/adobeRGB.jpg')
+    assert type(p1) is Profile
+    assert type(p2) is Profile
+    assert type(p3) is Profile
+    assert isinstance(p1.path, Path)
+    assert isinstance(p2.path, Path)
+    assert isinstance(p3.path, Path)
+    assert p1.path.samefile(Path(profile_path))
+    assert not profiles_differ(p3, Profile('Adobe RGB (1998)'))
+    assert profiles_differ(p2, p3)
+    data = p1.to_bytes()
+    assert Profile.from_bytes(data).path is None
+
+
+def test_is_invertible():
+    for name in lcms2.Profile.builtins():
+        p = Profile(name)
+        if p.description.startswith('NULL'):
+            # converts RGB to all-zeros gray image
+            continue
+        elif p.is_matrix_shaper or 'B2A0' in p.tags:
+            assert is_invertible(p, is_grayscale=False), name
+        else:
+            assert not is_invertible(p, is_grayscale=False)
+    for icc_file in Path('autolevels/data').glob('*.icc'):
+        p = Profile(icc_file)
+        assert is_invertible(p, is_grayscale=False)
+        assert p.path.samefile(icc_file)

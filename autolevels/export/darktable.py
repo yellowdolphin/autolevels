@@ -506,12 +506,11 @@ def append_rgbcurve_history_item(xmp_file, curves, input_path, exif, icc_profile
 
     # Define missing history items when auto_presets_applied is "0" (JPEG image, not opened in darkroom)
     # TODO: handle ICC-file paths, other image file paths, other builtins, etc. after merging with rawpy branch
-    profile_name = icc_profile.name
-    use_embedded_profile = input_path.samefile(icc_profile.path)
+    use_embedded_profile = icc_profile.path and icc_profile.path.samefile(input_path)
 
     if use_embedded_profile:
         icc_path = None
-    elif icc_profile.name == 'sRGB built-in':
+    elif icc_profile.description == 'sRGB built-in':
         icc_path = None
     elif icc_profile.path.suffix.lower() in {'.icc', '.icm'}:
         icc_path = icc_profile.path
@@ -522,7 +521,7 @@ def append_rgbcurve_history_item(xmp_file, curves, input_path, exif, icc_profile
         # Embedded color profile
         colorin_params = 'gz48eJzjZBgFowABWAbaAaNgwAEAMNgADg=='
         history_basic_hash = '02d4cdbda625305c5e181669466f51d2'
-    elif 'Adobe RGB' in profile_name:
+    elif 'Adobe RGB' in icc_profile.description:
         colorin_params = 'gz48eJxjYhgFowABWAbaAaNgwAEAFEwABw=='
         history_basic_hash = '0f9b5fb92690a1db2a86cc1fe367bf5d'
     else:

@@ -102,7 +102,7 @@ def get_model(filename):
         model.input_size = getattr(tf_model, 'input_shape', (None, 384, 384, 3))[1:3]
 
         return model
-    
+
     elif Path(filename).suffix == '.onnx':
         try:
             import onnxruntime as ort
@@ -137,7 +137,7 @@ def get_model(filename):
         model.input_size = (384, 384)
 
         return model
-    
+
     else:
         print(f"Error: model file suffix {Path(filename).suffix} not recognized")
 
