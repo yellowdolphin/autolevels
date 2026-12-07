@@ -261,20 +261,6 @@ def test_gamma_option(simulate, tmp_path):
 
 
 @pytest.mark.parametrize("simulate", ['--simulate', ''])
-def test_saturation_options(simulate, tmp_path):
-    """Test saturation-related options."""
-    outdir = tmp_path
-    fn = Path(TEST_IMAGE)
-    output_image_path = outdir / (fn.stem + '_al.jpg')
-    for wensat in ["", "--saturation-first", "--saturation-before-gamma"]:
-        result = run_autolevels(f'{simulate} --outdir {outdir} {wensat} --saturation 0.0 -- {fn}')
-        print(result.stdout)
-        assert result.returncode == 0, result.stderr
-        assert output_image_path.exists() != bool(simulate)
-        output_image_path.unlink(missing_ok=True)
-
-
-@pytest.mark.parametrize("simulate", ['--simulate', ''])
 def test_output_options(simulate, tmp_path):
     """Test file location options folder, prefix, suffix, etc."""
     outdir = tmp_path
@@ -345,17 +331,6 @@ def test_model_option(simulate, tmp_path):
     assert result.returncode == 0, result.stderr
     assert output_image_path.exists() != bool(simulate)
 '''
-
-@pytest.mark.parametrize("simulate", ['--simulate', ''])
-def test_model_option_with_saturation_first(simulate, tmp_path):
-    """Test --model and --saturation-first options."""
-    outdir = tmp_path
-    output_image_path = outdir / (Path(TEST_IMAGE).stem + '_al.jpg')
-    result = run_autolevels(f'{simulate} --outdir {outdir} --model {ONNX_MODEL} --saturation-first --saturation 0.8 -- {TEST_IMAGE}')
-    print(result.stdout)
-    assert result.returncode == 0, result.stderr
-    assert output_image_path.exists() != bool(simulate)
-
 
 @pytest.mark.parametrize("simulate", ['--simulate', ''])
 def test_onnx(simulate, tmp_path):

@@ -3,6 +3,8 @@
 Release date:
 - Migrate to python-lcms2 0.4
 - Refactor color management
+- Apply gamma to exported curves
+- Drop --saturation-first, --saturation-before-gamma
 
 ### v1.5.3
 Release date: 2026-12-02

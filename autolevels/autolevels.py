@@ -28,7 +28,7 @@ from autolevels.icc.icc import (get_icc_profile, get_invertible_intents, profile
 KEEP_WHITE = False  # keep white instead of whitepoint if no whitepoint is specified
 DEFAULT_QUALITY = 90
 REPRODUCIBLE = {'blackpoint', 'whitepoint', 'blackclip', 'whiteclip', 'maxblack', 'minwhite', 'max_blackshift',
-                'max_whiteshift', 'mode', 'gamma', 'model', 'saturation', 'saturation_first', 'saturation_before_gamma'}
+                'max_whiteshift', 'mode', 'gamma', 'model', 'saturation'}
 
 
 def get_parser():
@@ -116,10 +116,6 @@ def get_parser():
         '--saturation', default=1, type=float, help=(
                                 'A value of 0 produces a gray image, a value larger than 1 increases saturation '
                                 '(default: 1.0).'))
-    sat.add_argument(
-        '--saturation-first', action='store_true', help='Adjust saturation before anything else')
-    sat.add_argument(
-        '--saturation-before-gamma', action='store_true', help='Adjust saturation before gamma (deprecated)')
 
     file_location = parser.add_argument_group('File locations')
     file_location.add_argument(
@@ -1067,15 +1063,6 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
             if out_format in {'JPEG'}:
                 image_alpha = None
 
-        # Adjust saturation before anything else
-        if (saturation != 1) and arg.saturation_first:
-            L = grayscale(array)  # float32
-            array = blend(array, L, saturation)  # float32
-
-            # Convert from float32 to uint16
-            array = (array * (65535 / 255) if maxvalue == 255 else array).round().clip(0, 65535).astype('uint16')
-            maxvalue = 65535
-
         if arg.model:
             #t2 = perf_counter()
             #print(f"{'Wall ICC, float, alpha, gray:':<30} {(t2 - t1b) * 1000:8.0f} ms")
@@ -1157,6 +1144,13 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
                 raise ValueError(f"unknown model space adaptation: {model_space}")
             #t4 = perf_counter()
             #print(f"{'Wall model inference:':<30} {(t4 - t3) * 1000:8.0f} ms")
+
+            # Apply gamma correction to curve
+            if (gamma != 1).any():
+                # gamma can be scalar (np.float64) or array
+                _gamma = gamma[0, None] if is_grayscale and isinstance(gamma, np.ndarray) else gamma[:, None]
+                _shape = free_curve.shape
+                free_curve = np.power(free_curve.reshape(3, 256), _gamma).reshape(*_shape)
 
             # Export curves to supported programs
             export_extensions = set(EXPORT_FORMATS.values()) | {'.xmp'}
@@ -1267,20 +1261,15 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
             array = np.clip(array / maxvalue, 0, 1)
             array = array[..., 0] if is_grayscale else array
 
-        # Adjust saturation before gamma (deprecated)
-        if (saturation != 1 and arg.saturation_before_gamma and not arg.saturation_first):
-            L = grayscale(array)
-            array = blend(array, L, saturation)
-
-        # Gamma correction
-        if (gamma != 1).any():
-            # gamma can be scalar (np.float64) or array
-            gamma = gamma[0] if is_grayscale and isinstance(gamma, np.ndarray) else gamma
-            array = array.clip(0, None)
-            array = np.power(array, gamma)
+            # Gamma correction
+            if (gamma != 1).any():
+                # gamma can be scalar (np.float64) or array
+                _gamma = gamma[0] if is_grayscale and isinstance(gamma, np.ndarray) else gamma
+                array = array.clip(0, None)
+                array = np.power(array, _gamma)
 
         # Adjust saturation
-        if (saturation != 1 and not (arg.saturation_before_gamma or arg.saturation_first)):
+        if saturation != 1:
             L = grayscale(array)
             array = blend(array, L, saturation)
 
