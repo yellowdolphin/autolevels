@@ -4,7 +4,7 @@ from autolevels.autolevels import next_free_path
 from autolevels.export.darktable import (
     fit_rgb_curves, compute_monotone_hermite_slopes, hermite_eval,
     create_basic_xmp, check_missing, append_rgbcurve_history_item, local_name, check_darktable_version)
-from autolevels.icc.icc import get_icc_profile, description_to_filename, profiles_differ, Profile, is_invertible
+from autolevels.icc.icc import get_icc_profile, description_to_filename, profiles_differ, Profile, is_invertible, infer_gamma
 from autolevels import process_channel
 from PIL import Image
 import numpy as np
@@ -305,3 +305,57 @@ def test_is_invertible():
         p = Profile(icc_file)
         assert is_invertible(p, is_grayscale=False)
         assert p.path.samefile(icc_file)
+
+
+def test_infer_gamma():
+    for name in lcms2.Profile.builtins():
+        continue
+        if name in {'Lab', 'Lab v2', 'NULL'}:
+            continue
+        p = lcms2.Profile(name)
+        p.description = 'Test Profile'
+
+        # reference values, for non-gamma TRCs valid for gray=0.5
+        gamma = (
+            2.6 if name in {'DCI-P3'} else
+            2.4 if name in {'ITU-R BT.709 Reference Display', 'ITU-R BT.2020 Reference Display'} else
+            1.945696584509065 if name in {'Rec.2020', 'Rec.709'} else
+            2.2 if name in {'Best RGB', 'Beta RGB', 'Bruce RGB', 'CIE RGB', 'Don RGB 4',
+                            'Ekta Space PS5', 'NTSC RGB', 'PAL/SECAM RGB', 'SMPTE-C RGB', 'Wide Gamut RGB'} else
+            563 / 256 if name == 'Adobe RGB (1998)' else
+            2.2240399701572753 if 'sRGB' in name or name == 'Display P3' else
+            2.4407873121429575 if name in {'ECI RGB v2'} else
+            1.8 if name in {'Apple RGB', 'ColorMatch RGB', 'ProPhoto RGB'} else
+            1.0 if name in {'Linear Rec709 RGB', 'Linear Rec2020 RGB', 'XYZ'} else
+            999
+        )
+        print()
+        inferred_gamma = infer_gamma(p)
+        print(f"{name}: gamma = {gamma:.6f}, inferred = {inferred_gamma:.6f}, error = {inferred_gamma - gamma:.3e}")
+        np.testing.assert_allclose(inferred_gamma, gamma, atol=0.1 if 'sRGB' in name else 1e-6, rtol=0)
+
+
+    gamma = 1.8
+    gray_space = lcms2.spaces.ColorSpace(
+        n_channels=1,
+        to_xyz=lambda v: np.repeat(v ** gamma, 3, axis=-1),
+        from_xyz=lambda xyz: xyz[..., 1:2] ** (1 / gamma),
+        name=f"Gray gamma={gamma} TRC",  # not assigned to `Profile.description`
+    )
+    p = lcms2.Profile(gray_space)
+    name = p.description
+
+    print()
+    inferred_gamma = infer_gamma(p)
+    print(f"{name}: gamma = {gamma:.6f}, inferred = {inferred_gamma:.6f}, error = {inferred_gamma - gamma:.3e}")
+    np.testing.assert_allclose(inferred_gamma, gamma, atol=1e-3, rtol=0)  # custom CS less accurate
+
+    gray_space = lcms2.spaces.get('gray')
+    gray_space.gamma = 1.8
+    p = lcms2.Profile(gray_space)
+    name = p.description
+
+    print()
+    inferred_gamma = infer_gamma(p)
+    print(f"{name}: gamma = {gamma:.6f}, inferred = {inferred_gamma:.6f}, error = {inferred_gamma - gamma:.3e}")
+    np.testing.assert_allclose(inferred_gamma, gamma, atol=1e-5, rtol=0)  # builtin CS more accurate

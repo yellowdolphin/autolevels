@@ -5,6 +5,7 @@ Release date:
 - Refactor color management
 - Apply gamma to exported curves
 - Drop --saturation-first, --saturation-before-gamma
+- Make infer_gamma more precise
 
 ### v1.5.3
 Release date: 2026-12-02

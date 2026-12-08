@@ -499,10 +499,10 @@ def get_line_color_chart():
     return img
 
 
-def infer_gamma(icc_profile):
+def infer_gamma(icc_profile, gray=0.5):
     """Infer a gamma value for a profile with linear or gamma-like TRC"""
 
-    GAMMA_22_BUILTIN = {'Adobe RGB (1998)', 'Best RGB', 'Beta RGB', 'Bruce RGB', 'CIE RGB', 'Don RGB 4',
+    GAMMA_22_BUILTIN = {'Best RGB', 'Beta RGB', 'Bruce RGB', 'CIE RGB', 'Don RGB 4',
                         'Ekta Space PS5', 'NTSC RGB', 'PAL/SECAM RGB', 'SMPTE-C RGB', 'Wide Gamut RGB'}
 
     GAMMA_24_BUILTIN = {'ITU-R BT.709 Reference Display', 'ITU-R BT.2020 Reference Display'}
@@ -511,6 +511,9 @@ def infer_gamma(icc_profile):
 
     if 'srgb' in icc_profile.description.lower():
         return 2.225
+
+    if icc_profile.description == 'Adobe RGB (1998)':
+        return 563 / 256
 
     if icc_profile.description in GAMMA_22_BUILTIN:
         return 2.2
@@ -524,13 +527,13 @@ def infer_gamma(icc_profile):
     if icc_profile.description in GAMMA_24_BUILTIN:
         return 2.4
 
-    # Infer gamma by converting middle gray from icc_profile to Adobe RGB (1998)
-    ref_profile = get_icc_profile('Adobe RGB (1998)')
-    x = np.array([[[0.5, 0.5, 0.5]]])
-    trc = profile_to_profile(x, icc_profile, ref_profile)
-    trc = trc.mean()
-    gamma = 2.2 * np.log(trc) / np.log(0.5)
-    print(f"infered gamma for {icc_profile.description}: {gamma}")
+    num_channels = getattr(icc_profile, 'channels', 3)
+    data = np.array([gray, 1]).reshape(1, 2, 1).repeat(num_channels, axis=2)
+
+    xyz = lcms2.convert(data, icc_profile, lcms2.Profile('XYZ'))
+    Y, Y0 = xyz[0, :, 1]
+    gamma = np.log(Y / Y0) / np.log(gray)
+    print(f"inferred gamma for {icc_profile.description}: {gamma}")
 
     return gamma
 
