@@ -1,6 +1,7 @@
 # Changelog
 ### v1.6.0
-Release date:
+Release date: 2026-12-18
+- Drop Python 3.10 support (end of life)
 - Migrate to python-lcms2 0.4
 - Refactor color management
 - Apply gamma to exported curves
