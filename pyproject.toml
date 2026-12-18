@@ -9,12 +9,12 @@ description = "A tool for automatic photo enhancement using curve corrections."
 readme = "README.md"
 authors = [{name = "Marius Wanko", email = "marius.wanko@gmail.com"}]
 license = {text = "GPL-3.0"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "numpy",
     "pillow",
     "pyexiftool",
-    "python-lcms2>=0.4",
+    "python-lcms2>=0.7",
     "imageio",
     "tifffile",
     "opencv-python-headless",
@@ -22,7 +22,7 @@ dependencies = [
     "onnxruntime",
 ]
 classifiers = [
-    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Operating System :: OS Independent",
     "Topic :: Multimedia :: Graphics"

@@ -126,6 +126,8 @@ def get_invertible_intents(profile, is_grayscale):
 
     Returns a list of rendering intents supported in reverse conversion.
     """
+    if not isinstance(profile, lcms2.Profile):
+        raise ValueError(f"get_invertible_intents: expecting lcms2 profile, got {type(profile)}")
     INTENTS = ['perceptual', 'relative_colorimetric', 'saturation', 'absolute_colorimetric']
     tags = {tag: profile.read_tag_raw(tag) for tag in profile.tags} if hasattr(profile, 'tags') else inspect_icc_profile(profile)
 
