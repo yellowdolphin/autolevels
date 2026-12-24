@@ -1,0 +1,81 @@
+name: Build executable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXIFTOOL_VERSION: "13.69"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install autolevels and PyInstaller
+        run: uv pip install . pyinstaller==6.22.3
+
+      - name: Fetch ExifTool
+        run: |
+          dir="exiftool/Image-ExifTool-$EXIFTOOL_VERSION"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 "https://github.com/exiftool/exiftool/archive/refs/tags/$EXIFTOOL_VERSION.tar.gz" \
+            | tar xz -C "$dir" --strip-components=1
+          rm -rf "$dir/t" "$dir/html"   # test suite and docs are not needed at runtime
+
+      - name: Write entry point and runtime hook
+        run: |
+          # Same behavior as the console script: an error string from main() means exit code 1
+          cat > entry.py <<'EOF'
+          import sys
+          from autolevels import main
+          sys.exit(main())
+          EOF
+          # autolevels locates ExifTool with shutil.which(), so put the bundled copy on PATH.
+          # Also undo PyInstaller's LD_LIBRARY_PATH so that the host perl loads host libraries.
+          cat > rthook.py <<'EOF'
+          import os
+          import sys
+
+          os.environ["PATH"] = os.path.join(sys._MEIPASS, "exiftool") + os.pathsep + os.environ.get("PATH", os.defpath)
+          original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+          if original is None:
+              os.environ.pop("LD_LIBRARY_PATH", None)
+          else:
+              os.environ["LD_LIBRARY_PATH"] = original
+          EOF
+
+      - name: Build
+        run: |
+          pyinstaller --onefile --name autolevels --log-level WARN \
+            --runtime-hook rthook.py \
+            --add-data="exiftool/Image-ExifTool-$EXIFTOOL_VERSION:exiftool" \
+            --collect-data autolevels \
+            --hidden-import autolevels.data \
+            --collect-submodules=autolevels.export \
+            --copy-metadata imageio \
+            --collect-data lcms2 \
+            --exclude-module tkinter \
+            entry.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/autolevels
+          archive: false            # no zipping; the artifact is named "autolevels"
+          if-no-files-found: error
+          retention-days: 7

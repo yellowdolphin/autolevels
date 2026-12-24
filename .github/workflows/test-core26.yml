@@ -1,0 +1,40 @@
+name: Test executable
+
+on:
+  workflow_run:
+    workflows: ["Build executable"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          # sparse: only images/ and root files. The source dir autolevels/ would collide with the binary.
+          sparse-checkout: images
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: autolevels
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Convert Adobe RGB to sRGB on bare Ubuntu 26.04
+        shell: bash   # enables pipefail, so a crash is not masked by tee
+        run: |
+          chmod +x autolevels
+          docker run --rm --network none -v "$PWD:/work" -w /work ubuntu:26.04 \
+            ./autolevels --output-icc-profile sRGB -- images/adobeRGB.jpg 2>&1 | tee test.log
+
+          # autolevels exits 0 when ExifTool is missing or fails, so check the log and output too
+          if grep -i exiftool test.log; then exit 1; fi
+          grep -q "to sRGB" test.log
+          grep -qa ICC_PROFILE adobeRGB_al.jpg
