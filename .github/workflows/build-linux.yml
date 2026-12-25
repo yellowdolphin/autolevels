@@ -22,7 +22,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           activate-environment: true
           enable-cache: true
           cache-dependency-glob: pyproject.toml
