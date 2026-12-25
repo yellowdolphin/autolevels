@@ -481,8 +481,10 @@ def transfer_metadata(fn, out_fn, out_format, kwargs, exiftool_path,
     exiftool_args.extend(icc_args)
     exiftool_args.append(f'{out_fn}')
 
+    print("DEBUG: with ExifToolHelper...")
     with ExifToolHelper(executable=exiftool_path) as et:
         try:
+            print(f"DEBUG: et.execute({[*[a.encode() for a in exiftool_args]]})...")
             et.execute(*[a.encode() for a in exiftool_args])
 
         except ExifToolExecuteError as e:
@@ -807,6 +809,9 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
     if arg.export in EXPORT_FORMATS and not arg.model:
         return 'Error: --export requires --model'
     exiftool_path = arg.exiftool or shutil.which('exiftool')
+    # DEBUG:
+    with ExifToolHelper(executable=exiftool_path) as et:
+        print("ExifToolHelper context")
     if arg.model:
         for fn in arg.model:
             if not Path(fn).exists():

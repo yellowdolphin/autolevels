@@ -62,7 +62,7 @@ jobs:
 
       - name: Build
         run: |
-          pyinstaller --onefile --name autolevels --log-level WARN \
+          pyinstaller --onedir --name autolevels --log-level WARN \
             --runtime-hook rthook.py \
             --add-data="exiftool/Image-ExifTool-$EXIFTOOL_VERSION:exiftool" \
             --collect-data autolevels \
@@ -73,9 +73,22 @@ jobs:
             --exclude-module tkinter \
             entry.py
 
+      - name: Archive application with permissions and symlinks
+        run: |
+          set -euo pipefail
+          COMMIT=$(git rev-parse --short=7 HEAD)
+          TGZ="autolevels-${COMMIT}-x86_64.tar.gz"
+
+          tar -czf "$TGZ" -C dist autolevels
+          ls -lh "$TGZ"
+
+          printf 'TGZ=%s\n' "$TGZ" >> "$GITHUB_ENV"
+          printf 'ARTIFACT_STEM=%s\n' "${TGZ%.tar.gz}" >> "$GITHUB_ENV"
+
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/autolevels
-          archive: false            # no zipping; the artifact is named "autolevels"
+          name: ${{ env.ARTIFACT_STEM }}
+          path: ${{ env.TGZ }}
+          archive: false            # no zipping; the artifact is named "autolevels.tar.gz"
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
