@@ -1,4 +1,8 @@
 # Changelog
+### v1.6.1
+Release date: 2026-12-26
+- Prevent ExifTool failure in PyInstaller build on some ubuntu versions
+
 ### v1.6.0
 Release date: 2026-12-18
 - Drop Python 3.10 support (end of life)

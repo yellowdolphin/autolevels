@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-__version__ = '1.6.0'
+__version__ = '1.6.1'
 
 from pathlib import Path
 from argparse import ArgumentParser
@@ -7,9 +7,10 @@ import sys
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+import subprocess
 import re
 import math
-#from time import perf_counter
+from time import perf_counter
 
 import numpy as np
 from PIL import Image, ImageFilter, JpegImagePlugin
@@ -412,6 +413,22 @@ def detect_image_format(path: str | Path) -> str | None:
     return None
 
 
+def check_exiftool(path, timeout=10):
+    """Return None if ExifTool runs, else an error message."""
+    try:
+        result = subprocess.run([str(path), "-ver"], capture_output=True,
+                                text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return f"ExifTool did not answer within {timeout} s"
+    except OSError as e:  # missing, not executable, bad binary format
+        return f"ExifTool could not be started: {e}"
+    if result.returncode != 0:
+        return f"ExifTool exited with {result.returncode}: {result.stderr.strip()}"
+    if not re.fullmatch(r"\d+\.\d+", result.stdout.strip()):
+        return f"Unexpected ExifTool version output: {result.stdout!r}"
+    return None
+
+
 def transfer_metadata(fn, out_fn, out_format, kwargs, exiftool_path,
                       input_icc_profile, output_icc_profile):
     """
@@ -807,6 +824,8 @@ def main(callback=None, loaded_model=None, argv=None, images=None, return_bytes=
     if arg.export in EXPORT_FORMATS and not arg.model:
         return 'Error: --export requires --model'
     exiftool_path = arg.exiftool or shutil.which('exiftool')
+    if exiftool_path and (exiftool_error := check_exiftool(exiftool_path)):
+        return exiftool_error
     if arg.model:
         for fn in arg.model:
             if not Path(fn).exists():

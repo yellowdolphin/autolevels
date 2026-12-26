@@ -1,6 +1,6 @@
 import pytest
 from autolevels import make_comment
-from autolevels.autolevels import next_free_path
+from autolevels.autolevels import next_free_path, check_exiftool
 from autolevels.export.darktable import (
     fit_rgb_curves, compute_monotone_hermite_slopes, hermite_eval,
     create_basic_xmp, check_missing, append_rgbcurve_history_item, local_name, check_darktable_version)
@@ -359,3 +359,24 @@ def test_infer_gamma():
     inferred_gamma = infer_gamma(p)
     print(f"{name}: gamma = {gamma:.6f}, inferred = {inferred_gamma:.6f}, error = {inferred_gamma - gamma:.3e}")
     np.testing.assert_allclose(inferred_gamma, gamma, atol=1e-5, rtol=0)  # builtin CS more accurate
+
+
+def fake_exiftool(tmp_path, body):
+    script = tmp_path / "exiftool"
+    script.write_text(f"#!/bin/sh\n{body}\n")
+    script.chmod(0o755)
+    return script
+
+def test_fake_exiftool(tmp_path):
+    assert check_exiftool(fake_exiftool(tmp_path, "echo 13.69")) is None
+
+@pytest.mark.parametrize("body, expected", [
+    ("echo LIBSYSTEMD_254 not found >&2; exit 127", "LIBSYSTEMD_254"),
+    ("echo garbage", "Unexpected"),
+    ("exec sleep 30", "did not answer"),
+])
+def test_broken_exiftool(tmp_path, body, expected):
+    assert expected in check_exiftool(fake_exiftool(tmp_path, body), timeout=1)
+
+def test_missing_exiftool(tmp_path):
+    assert "could not be started" in check_exiftool(tmp_path / "nope")
